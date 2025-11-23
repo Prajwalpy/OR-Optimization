@@ -464,6 +464,131 @@ class ORVisualizer:
         print(f"✓ Metrics dashboard saved to {save_path}")
         plt.close()
     
+    
+    def create_advanced_gantt(self):
+        """Create a modern, interactive Gantt chart using Plotly Express"""
+        if self.schedule is None or len(self.schedule) == 0:
+            return None
+
+        # Prepare data
+        df = self.schedule.copy()
+        
+        plot_data = []
+        for _, row in df.iterrows():
+            date_str = row.get('scheduled_date', '2024-01-01')
+            start_str = row.get('start_time', '07:00')  # Default if not time-indexed
+            
+            try:
+                start_dt = datetime.strptime(f"{date_str} {start_str}", "%Y-%m-%d %H:%M")
+            except:
+                start_dt = datetime.strptime(f"{date_str} 07:00", "%Y-%m-%d %H:%M")
+            
+            end_dt = start_dt + timedelta(minutes=float(row.get('total_time', row.get('duration_minutes', 60))))
+            
+            plot_data.append({
+                'Surgery ID': row.get('surgery_id', row.get('case_id', 'Unknown')),
+                'Room': row.get('room_id', row.get('room', 'Unknown')),
+                'Start': start_dt,
+                'Finish': end_dt,
+                'Surgeon': row.get('surgeon', 'Unknown'),
+                'Procedure': row.get('surgery_type', row.get('procedure', 'Unknown')),
+                'Priority': row.get('priority', 3),
+                'Duration': f"{int(row.get('total_time', row.get('duration_minutes', 60)))} min"
+            })
+            
+        plot_df = pd.DataFrame(plot_data)
+        
+        # Sort by Room to keep y-axis orderly
+        plot_df = plot_df.sort_values('Room')
+
+        fig = px.timeline(
+            plot_df, 
+            x_start="Start", 
+            x_end="Finish", 
+            y="Room", 
+            color="Surgeon",  # Color by Surgeon to see allocation
+            hover_data=["Surgery ID", "Procedure", "Priority", "Duration"],
+            title="<b>Interactive OR Schedule</b>",
+            color_discrete_sequence=px.colors.qualitative.Prism
+        )
+
+        fig.update_yaxes(autorange="reversed")  # Top room at top
+        fig.update_layout(
+            xaxis_title="Time of Day",
+            height=400 + (len(plot_df['Room'].unique()) * 40),  # Dynamic height
+            font=dict(family="Inter, sans-serif"),
+            hoverlabel=dict(bgcolor="white", font_size=12),
+            margin=dict(l=10, r=10, t=50, b=10),
+            legend=dict(orientation="h", y=1.1)
+        )
+        
+        return fig
+    
+    def create_occupancy_heatmap(self):
+        """Create a heatmap of Room usage by 15-minute intervals"""
+        if self.schedule is None or len(self.schedule) == 0:
+            return None
+
+        # Create 15-min slots from 07:00 to 19:00
+        room_col = 'room_id' if 'room_id' in self.schedule.columns else 'room'
+        rooms = sorted(self.schedule[room_col].unique())
+        slots = [datetime(2000, 1, 1, 7, 0) + timedelta(minutes=15*i) for i in range(48)]
+        slot_labels = [s.strftime('%H:%M') for s in slots]
+        
+        # Initialize grid (Rooms x Slots)
+        heatmap_data = np.zeros((len(rooms), len(slots)))
+        
+        # Fill grid
+        for _, row in self.schedule.iterrows():
+            room_val = row.get('room_id', row.get('room', None))
+            if room_val not in rooms:
+                continue
+                
+            r_idx = rooms.index(room_val)
+            
+            # Parse times
+            start_str = row.get('start_time', '07:00')
+            try:
+                start_dt = datetime.strptime(start_str, "%H:%M")
+            except:
+                start_dt = datetime.strptime("07:00", "%H:%M")
+            
+            duration = int(row.get('total_time', row.get('duration_minutes', 60)))
+            
+            # Find start slot index (relative to 7:00)
+            start_min = (start_dt.hour * 60 + start_dt.minute) - (7 * 60)
+            start_slot = max(0, int(start_min / 15))
+            
+            # Calculate duration in slots
+            duration_slots = int(np.ceil(duration / 15))
+            
+            # Fill slots
+            for i in range(start_slot, min(len(slots), start_slot + duration_slots)):
+                # 1 = Occupied, 2 = Emergency
+                val = 2 if row.get('priority', 3) == 1 else 1 
+                heatmap_data[r_idx, i] = val
+
+        # Create Plotly Heatmap
+        fig = go.Figure(data=go.Heatmap(
+            z=heatmap_data,
+            x=slot_labels,
+            y=rooms,
+            colorscale=[[0, '#F5FAFB'], [0.5, '#4F46E5'], [1, '#EF4444']],
+            showscale=False,
+            xgap=1,
+            ygap=1
+        ))
+
+        fig.update_layout(
+            title="<b>Room Occupancy Heatmap</b> (15-min intervals)",
+            xaxis_title="Time",
+            yaxis_title="Room",
+            height=300 + (len(rooms) * 30),
+            font=dict(family="Inter, sans-serif")
+        )
+        
+        return fig
+    
     def generate_all_visualizations(self):
         """Generate all visualization charts"""
         print("\nGenerating visualizations...")
@@ -513,3 +638,4 @@ if __name__ == "__main__":
     
     visualizer = ORVisualizer(schedule, or_availability, metrics)
     visualizer.generate_all_visualizations()
+

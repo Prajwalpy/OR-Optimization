@@ -10,6 +10,8 @@ import numpy as np
 import sys
 import os
 from datetime import datetime
+import plotly.express as px
+import plotly.graph_objects as go
 
 # Add src directory to path
 sys.path.append(os.path.dirname(__file__))
@@ -1124,32 +1126,65 @@ def show_results_page():
     )
     
     # Visualizations
-    st.markdown("### Visualizations")
+    st.markdown("### 📊 Interactive Visualizations")
     
-    if st.button("🎨 Generate Visualizations"):
-        with st.spinner("Creating visualizations..."):
-            visualizer = ORVisualizer(
-                st.session_state.schedule_df,
-                st.session_state.or_availability_df,
-                st.session_state.metrics
-            )
+    # Initialize visualizer
+    visualizer = ORVisualizer(
+        st.session_state.schedule_df,
+        st.session_state.or_availability_df,
+        st.session_state.metrics
+    )
+    
+    tab_v1, tab_v2, tab_v3 = st.tabs(["📅 Schedule (Gantt)", "🔥 Occupancy Heatmap", "👨‍⚕️ Surgeon Workload"])
+    
+    with tab_v1:
+        gantt_fig = visualizer.create_advanced_gantt()
+        if gantt_fig:
+            st.plotly_chart(gantt_fig, use_container_width=True)
+        else:
+            st.info("No schedule data to visualize.")
             
-            visualizer.generate_all_visualizations()
-            st.success("✅ Visualizations generated in outputs folder!")
-    
-    # Display saved visualizations if they exist
-    import os
-    if os.path.exists('outputs/metrics_dashboard.png'):
-        st.image('outputs/metrics_dashboard.png', caption='Metrics Dashboard')
-    
-    if os.path.exists('outputs/gantt_chart.png'):
-        st.image('outputs/gantt_chart.png', caption='Gantt Chart')
-    
-    if os.path.exists('outputs/utilization_chart.png'):
-        st.image('outputs/utilization_chart.png', caption='Utilization Chart')
-    
-    if os.path.exists('outputs/surgeon_workload.png'):
-        st.image('outputs/surgeon_workload.png', caption='Surgeon Workload')
+    with tab_v2:
+        heatmap_fig = visualizer.create_occupancy_heatmap()
+        if heatmap_fig:
+            st.plotly_chart(heatmap_fig, use_container_width=True)
+            st.caption("🔵 Dark Blue = Elective/Urgent  |  🔴 Red = Emergency")
+        else:
+            st.info("No schedule data to visualize.")
+            
+    with tab_v3:
+        # Create interactive surgeon workload
+        if 'surgeon' in st.session_state.schedule_df.columns:
+            sw_df = st.session_state.schedule_df.groupby('surgeon')['total_time'].sum().reset_index()
+            sw_df['hours'] = sw_df['total_time'] / 60
+            sw_fig = px.bar(sw_df, x='hours', y='surgeon', orientation='h',
+                           title="<b>Surgeon Workload (Hours)</b>",
+                           color='hours', color_continuous_scale='Viridis')
+            sw_fig.update_layout(height=400, font=dict(family="Inter, sans-serif"))
+            st.plotly_chart(sw_fig, use_container_width=True)
+        else:
+            st.info("Surgeon data not available in schedule.")
+
+    # Legacy static charts (optional fallback)
+    with st.expander("📥 Generate Static Charts (Downloadable)"):
+        if st.button("Generate Static Images"):
+            with st.spinner("Creating visualizations..."):
+                visualizer.generate_all_visualizations()
+                st.success("✅ Visualizations generated in outputs folder!")
+        
+        # Display saved visualizations if they exist
+        import os
+        if os.path.exists('outputs/metrics_dashboard.png'):
+            st.image('outputs/metrics_dashboard.png', caption='Metrics Dashboard')
+        
+        if os.path.exists('outputs/gantt_chart.png'):
+            st.image('outputs/gantt_chart.png', caption='Gantt Chart')
+        
+        if os.path.exists('outputs/utilization_chart.png'):
+            st.image('outputs/utilization_chart.png', caption='Utilization Chart')
+        
+        if os.path.exists('outputs/surgeon_workload.png'):
+            st.image('outputs/surgeon_workload.png', caption='Surgeon Workload')
 
 
 def show_block_management_page():
